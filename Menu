@@ -1,0 +1,201 @@
+-- 🌌 Mobile Script: Safe Float + Gravity + Ultra Slow Platform + AntiKick/AntiTeleport
+
+local player = game.Players.LocalPlayer
+local RunService = game:GetService("RunService")
+local TeleportService = game:GetService("TeleportService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local char = player.Character or player.CharacterAdded:Wait()
+local hrp = char:WaitForChild("HumanoidRootPart")
+local humanoid = char:WaitForChild("Humanoid")
+
+-- =====================================================
+-- ⚡ ANTI-KICK & ANTI-TELEPORT (Client-side)
+-- =====================================================
+local mt = getrawmetatable(game)
+setreadonly(mt, false)
+local oldNamecall
+oldNamecall = hookfunction(mt.__namecall, function(self, ...)
+    local method = getnamecallmethod()
+    if method == "Kick" or method == "kick" then
+        warn("[ANTI] Kick blocked!")
+        return nil
+    end
+    return oldNamecall(self, ...)
+end)
+
+hookfunction(player.Kick, function() warn("[ANTI] Kick blocked!") return nil end)
+hookfunction(TeleportService.Teleport, function() warn("[ANTI-TP] Blocked Teleport()") return nil end)
+hookfunction(TeleportService.TeleportToPlaceInstance, function() warn("[ANTI-TP] Blocked TeleportToPlaceInstance()") return nil end)
+hookfunction(mt.__namecall, function(self, ...)
+    local method = getnamecallmethod()
+    if tostring(self)=="TeleportService" and (method=="Teleport" or method=="TeleportToPlaceInstance") then
+        warn("[ANTI-TP] Blocked Namecall Teleport") return nil
+    end
+    return oldNamecall(self, ...)
+end)
+
+-- Chặn các RemoteEvent kick nếu có
+for _, r in pairs(ReplicatedStorage:GetDescendants()) do
+    if r:IsA("RemoteEvent") and r.Name:lower():find("kick") then
+        r.OnClientEvent:Connect(function() warn("Remote Kick blocked!") end)
+    end
+end
+
+-- =====================================================
+-- 🌌 FLOAT / GRAVITY / ULTRA SLOW PLATFORM
+-- =====================================================
+local floatOn, gravityOn, platformOn = false, false, false
+local platform, floatBV, platformBP
+
+local function togglePlatform()
+    if platformOn then
+        if not platform then
+            platform = Instance.new("Part")
+            platform.Name = "Part"
+            platform.Size = Vector3.new(10,1,10)
+            platform.Anchored = true
+            platform.CanCollide = true
+            platform.Transparency = 0.3
+            platform.Color = Color3.fromRGB(0,170,255)
+            platform.Parent = workspace
+        end
+        if not platformBP then
+            platformBP = Instance.new("BodyPosition")
+            platformBP.MaxForce = Vector3.new(1e5,1e5,1e5)
+            platformBP.D = 10      -- mượt
+            platformBP.P = 30      -- nâng cực chậm → giảm kick
+            platformBP.Parent = hrp
+        end
+    else
+        if platform then platform:Destroy(); platform=nil end
+        if platformBP then platformBP:Destroy(); platformBP=nil end
+    end
+end
+
+RunService.RenderStepped:Connect(function()
+    -- Platform nâng cực chậm
+    if platformOn and platform and platformBP then
+        platform.Position = hrp.Position - Vector3.new(0,4,0)
+        platformBP.Position = hrp.Position + Vector3.new(0,5,0)
+    end
+
+    -- Float
+    if floatOn then
+        if not floatBV then
+            floatBV = Instance.new("BodyVelocity")
+            floatBV.MaxForce = Vector3.new(1e5,1e5,1e5)
+            floatBV.Parent = hrp
+        end
+        local camLook = workspace.CurrentCamera.CFrame.LookVector
+        floatBV.Velocity = camLook*25 + Vector3.new(0,3,0) -- tốc độ float đã chỉnh là 25
+    else
+        if floatBV then floatBV:Destroy(); floatBV=nil end
+    end
+
+    -- Gravity
+    if gravityOn then
+        if not floatBV then
+            floatBV = Instance.new("BodyVelocity")
+            floatBV.MaxForce = Vector3.new(0,1e5,0)
+            floatBV.Parent = hrp
+        end
+        floatBV.Velocity = Vector3.new(0,-3,0) -- rơi rất chậm
+    elseif floatBV and not floatOn then
+        floatBV:Destroy(); floatBV=nil
+    end
+end)
+
+-- =====================================================
+-- 🎨 MENU GUI (mobile kéo được, trong suốt)
+-- =====================================================
+local gui = Instance.new("ScreenGui")
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0,220,0,180)
+frame.Position = UDim2.new(0.05,0,0.2,0)
+frame.BackgroundColor3 = Color3.fromRGB(30,30,30)
+frame.BackgroundTransparency = 0.25
+frame.BorderSizePixel = 0
+frame.Active = true
+frame.Draggable = true
+frame.Parent = gui
+
+local uiCorner = Instance.new("UICorner", frame)
+uiCorner.CornerRadius = UDim.new(0,12)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1,-10,0,30)
+title.Position = UDim2.new(0,5,0,5)
+title.BackgroundTransparency = 1
+title.Text = "Control Menu"
+title.TextColor3 = Color3.fromRGB(255,255,255)
+title.TextScaled = true
+title.Font = Enum.Font.GothamBold
+title.Parent = frame
+
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0,5)
+layout.FillDirection = Enum.FillDirection.Vertical
+layout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+layout.VerticalAlignment = Enum.VerticalAlignment.Top
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Parent = frame
+
+-- Helper tạo nút
+local function createButton(text, callback)
+    local btn = Instance.new("TextButton")
+    btn.Size = UDim2.new(0.9,0,0,35)
+    btn.BackgroundColor3 = Color3.fromRGB(40,40,40)
+    btn.BackgroundTransparency = 0.1
+    btn.Text = text
+    btn.TextColor3 = Color3.fromRGB(255,255,255)
+    btn.TextScaled = true
+    btn.Font = Enum.Font.Gotham
+    btn.Parent = frame
+
+    local corner = Instance.new("UICorner", btn)
+    corner.CornerRadius = UDim.new(0,8)
+
+    btn.MouseButton1Click:Connect(callback)
+    return btn
+end
+
+-- Nút chức năng
+createButton("Float", function()
+    floatOn = not floatOn
+    gravityOn = false
+end)
+
+createButton("Gravity", function()
+    gravityOn = not gravityOn
+    floatOn = false
+end)
+
+createButton("Platform", function()
+    platformOn = not platformOn
+    togglePlatform()
+end)
+
+-- =====================================================
+-- 🔘 Nút góc phải để đóng/hiện menu
+-- =====================================================
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Size = UDim2.new(0,40,0,40)
+toggleBtn.Position = UDim2.new(1,-50,0,10)
+toggleBtn.Text = "☰"
+toggleBtn.TextScaled = true
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextColor3 = Color3.fromRGB(255,255,255)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(50,50,50)
+toggleBtn.BackgroundTransparency = 0.1
+toggleBtn.Parent = gui
+
+local corner = Instance.new("UICorner", toggleBtn)
+corner.CornerRadius = UDim.new(0,8)
+
+toggleBtn.MouseButton1Click:Connect(function()
+    frame.Visible = not frame.Visible
+    toggleBtn.Text = frame.Visible and "X" or "☰"
+end)
